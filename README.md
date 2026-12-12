@@ -150,7 +150,11 @@ The truncated example is a reply that stopped mid-value (`"ok": fa`); the missin
 
 ## JSON Schema support
 
-The built-in validator covers the keywords most structured-output schemas use: `type`, `properties`, `required`, `additionalProperties`, `patternProperties`, `items`, `prefixItems`, `enum`, `const`, `minimum`/`maximum`, `exclusiveMinimum`/`exclusiveMaximum` (number and draft-04 boolean forms), `multipleOf`, `minLength`/`maxLength`, `pattern`, `minItems`/`maxItems`, `uniqueItems`, `minProperties`/`maxProperties`, `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`, `dependentRequired`, and local `$ref` (`#/...`, including `$defs` and `definitions`). Unknown keywords and `format` are ignored, as the specification permits. Remote `$ref`s are rejected with a clear error.
+The built-in validator covers the keywords most structured-output schemas use: `type`, `properties`, `required`, `additionalProperties`, `patternProperties`, `items`, `prefixItems`, `enum`, `const`, `minimum`/`maximum`, `exclusiveMinimum`/`exclusiveMaximum` (number and draft-04 boolean forms), `multipleOf`, `minLength`/`maxLength`, `pattern`, `minItems`/`maxItems`, `uniqueItems`, `minProperties`/`maxProperties`, `allOf`, `anyOf`, `oneOf`, `not`, `if`/`then`/`else`, `dependentRequired`, and local `$ref` (`#/...`, including `$defs` and `definitions`). Unknown keywords are ignored. Remote `$ref`s are rejected with a clear error.
+
+When a schema includes `format`, the validator checks string values for `date`, `date-time`, `email`, `uri`, `uuid`, `ipv4`, and `ipv6`. Unknown format names and non-string values are ignored. A failed check reports a `ValidationError` with keyword `format` and the path of the value.
+
+Dates must use `YYYY-MM-DD`. Date-times require seconds and a timezone (`Z` or `±HH:MM`) and support fractional seconds. Leap seconds are outside the supported subset. Email checks accept common ASCII addresses such as `ada@example.com`. URI checks require an absolute URI such as `https://example.com/docs` or `urn:isbn:9780140328721`. URI and email checks validate syntax without making network requests.
 
 ## FAQ
 

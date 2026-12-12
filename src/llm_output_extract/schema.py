@@ -5,19 +5,34 @@ type, properties, required, additionalProperties, patternProperties, items,
 prefixItems, enum, const, minimum, maximum, exclusiveMinimum, exclusiveMaximum,
 multipleOf, minLength, maxLength, pattern, minItems, maxItems, uniqueItems,
 minProperties, maxProperties, allOf, anyOf, oneOf, not, if/then/else,
-dependentRequired, and local $ref (#/..., including $defs and definitions).
+dependentRequired, format, and local $ref (#/..., including $defs and definitions).
 Unknown keywords and unknown formats are ignored, as the specification allows.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, List
+from urllib.parse import urlsplit
 
 __all__ = ["SchemaError", "ValidationError", "validate"]
 
 _MAX_DEPTH = 100
+_DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+_DATE_TIME = re.compile(
+    rf"({_DATE})[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+    r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+_EMAIL_ATOM = r"[A-Za-z0-9!#$%&'*+/=?^_{|}~\x60-]+"
+_EMAIL_DOMAIN_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_EMAIL = re.compile(
+    rf"{_EMAIL_ATOM}(?:\.{_EMAIL_ATOM})*@{_EMAIL_DOMAIN_LABEL}(?:\.{_EMAIL_DOMAIN_LABEL})*"
+)
+_URI = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*")
+_UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 
 
 class SchemaError(ValueError):
@@ -101,6 +116,41 @@ def _num(x: Any) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+def _is_uri(value: str) -> bool:
+    if not _URI.fullmatch(value) or value.count("#") > 1:
+        return False
+    parts = urlsplit(value)
+    if parts.scheme in ("http", "https") and not parts.hostname:
+        return False
+    if parts.netloc.count("@") > 1:
+        return False
+    if parts.port is not None and not parts.hostname:
+        return False
+    return not any("[" in part or "]" in part for part in (parts.path, parts.query, parts.fragment))
+
+
+def _matches_format(value: str, name: str) -> bool:
+    try:
+        if name == "date":
+            return bool(re.fullmatch(_DATE, value) and date.fromisoformat(value))
+        if name == "date-time":
+            match = _DATE_TIME.fullmatch(value)
+            return bool(match and date.fromisoformat(match[1]))
+        if name == "email":
+            return _EMAIL.fullmatch(value) is not None
+        if name == "uri":
+            return _is_uri(value)
+        if name == "uuid":
+            return _UUID.fullmatch(value) is not None
+        if name == "ipv4":
+            return ipaddress.ip_address(value).version == 4
+        if name == "ipv6":
+            return "%" not in value and ipaddress.ip_address(value).version == 6
+    except ValueError:
+        return False
+    return True
+
+
 def _check(v: Any, schema: Any, root: Any, path: str, errs: List[ValidationError], depth: int) -> None:
     if depth > _MAX_DEPTH:
         raise SchemaError("schema nesting or $ref chain too deep")
@@ -164,6 +214,9 @@ def _check(v: Any, schema: Any, root: Any, path: str, errs: List[ValidationError
                 raise SchemaError(f"invalid pattern {schema['pattern']!r}: {e}")
             if not ok:
                 errs.append(ValidationError(path, f"{_short(v)} does not match pattern {schema['pattern']!r}", "pattern"))
+        format_name = schema.get("format")
+        if isinstance(format_name, str) and not _matches_format(v, format_name):
+            errs.append(ValidationError(path, f"{_short(v)} does not match format {format_name!r}", "format"))
 
     if isinstance(v, list):
         if "minItems" in schema and len(v) < schema["minItems"]:
